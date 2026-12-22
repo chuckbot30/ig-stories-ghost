@@ -1,0 +1,81 @@
+// Проверка логики решателя вне Safari: node test-logic.mjs
+import fs from 'node:fs';
+
+const noop = () => {};
+class BlobStub {
+  constructor(parts, opts) { this.__parts = parts; this.type = (opts && opts.type) || ''; }
+  text() { return Promise.resolve(this.__parts.join('')); }
+}
+
+const listeners = [];
+const el = () => ({
+  style: {}, setAttribute: noop, appendChild: noop, addEventListener: noop,
+  querySelector: () => el(), textContent: '', innerHTML: '', remove: noop, contains: () => true
+});
+
+const windowStub = {
+  __igGhostLoaded: false,
+  fetch: () => Promise.resolve({ text: () => Promise.resolve('real') }),
+  Blob: BlobStub,
+  XMLHttpRequest: function () {},
+  Response: function (b) { this.body = b; },
+  addEventListener: noop
+};
+windowStub.XMLHttpRequest.prototype = { open: noop, send: noop, setRequestHeader: noop };
+windowStub.navigator = { sendBeacon: () => true };
+
+globalThis.window = windowStub;
+globalThis.document = {
+  readyState: 'complete', body: el(), createElement: el, addEventListener: noop
+};
+// navigator в Node 24 уже есть и только на чтение — подменяем содержимое
+if (globalThis.navigator) {
+  try { Object.defineProperty(globalThis.navigator, 'sendBeacon', { value: windowStub.navigator.sendBeacon, configurable: true }); } catch (e) {}
+}
+globalThis.localStorage = { getItem: () => null, setItem: noop };
+globalThis.Response = windowStub.Response;
+globalThis.fetch = windowStub.fetch;
+
+const src = fs.readFileSync(new URL('./ig-stories-ghost.user.js', import.meta.url), 'utf8');
+// eslint-disable-next-line no-new-func
+new Function('window', 'document', 'navigator', 'localStorage', 'Response', 'fetch', 'Blob', 'XMLHttpRequest', src)(
+  windowStub, globalThis.document, globalThis.navigator, globalThis.localStorage,
+  globalThis.Response, globalThis.fetch, BlobStub, globalThis.XMLHttpRequest
+);
+
+const t = windowStub.__igGhostTest;
+if (!t) throw new Error('нет __igGhostTest');
+
+const cases = [
+  ['пустой POST без тела', 'https://www.instagram.com/api/v1/media/123/seen/', ''],
+  ['JSON-пачка, где последняя операция — просмотр', 'https://www.instagram.com/graphql/query', JSON.stringify([
+    { fb_api_req_friendly_name: 'PolarisStoriesTrayQuery', variables: { id: 1 } },
+    { fb_api_req_friendly_name: 'PolarisStoriesSeen', variables: { viewSeenAt: 1700000000 } }
+  ])],
+  ['пачка только из просмотра', 'https://www.instagram.com/graphql/query', JSON.stringify([
+    { fb_api_req_friendly_name: 'useStoriesSeen', variables: { viewSeenAt: 1 } }
+  ])],
+  ['без отметки просмотра', 'https://www.instagram.com/graphql/query', JSON.stringify([
+    { fb_api_req_friendly_name: 'PolarisStoriesTrayQuery', variables: { id: 1 } }
+  ])],
+  ['form-encoded пачка', 'https://www.instagram.com/graphql/query',
+    'queries=' + encodeURIComponent(JSON.stringify([
+      { fb_api_req_friendly_name: 'PolarisStoriesTray', doc_id: '1' },
+      { fb_api_req_friendly_name: 'PolarisStoriesSeen', doc_id: '2' }
+    ])) + '&server_timestamps=true']
+];
+
+for (const [name, url, body] of cases) {
+  const r = t.decide(url, body);
+  const after = r.body ? r.body.length : 0;
+  console.log([name, '->', r.action, 'body:', after].join(' | '));
+}
+
+// ключевые проверки
+const seen = t.strip(cases[1][2]);
+console.log('вырезано операций:', seen.removed, 'осталось:', seen.left);
+if (seen.removed !== 1 || seen.left !== 1) throw new Error('не вырезалось');
+const only = t.strip(cases[2][2]);
+if (only.left !== 0) throw new Error('должно остаться 0');
+console.log('OK');
+process.exit(0);
