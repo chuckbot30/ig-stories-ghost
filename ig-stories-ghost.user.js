@@ -1,41 +1,45 @@
 // ==UserScript==
 // @name         IG Stories Ghost — невидимый просмотр сторис
 // @namespace    ig-stories-ghost
-// @version      1.3.1
+// @version      1.4.0
 // @description  Вырезает из запросов Instagram отметку «просмотрено», поэтому ты не попадаешь в список зрителей. Работает и на закрытых аккаунтах, где уже подписан. Панель диагностики.
 // @author       local
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @run-at       document-start
-// @inject-into  page
 // @noframes
 // @grant        none
 // @license      MIT
 // ==/UserScript==
 
 /*
-  УСТАНОВКА (iPhone, Safari):
-  1) Userscripts из App Store → Настройки → Safari → Расширения → Userscripts → включить,
-     затем в Safari «аA» → Userscripts → instagram.com → «Всегда разрешать».
-  2) Открыть instagram.com в Safari, войти, обновить страницу.
+  УСТРОЙСТВО
+  Расширения Safari выполняют userscript в изолированном мире: DOM общий, а window и fetch свои.
+  Подмена fetch в изолированном мире странице не видна, поэтому весь рабочий код здесь
+  заворачивается в строку PAGE_SRC и запускается уже в мире страницы. Запуск — через blob: URL,
+  потому что CSP Инстаграма запрещает инлайновые скрипты без nonce, но blob: в script-src разрешён.
+  Этот файл в изолированном мире только внедряет PAGE_SRC и сторожит, что тот действительно стартовал.
 
-  ПРОВЕРКА: долгий тап по кнопке → «Прогнать тест». Все три строки должны стать OK.
-  Потом открыть чужую сторис и обновить страницу — кружок автора должен остаться серым? Нет,
-  НЕпросмотренным.
-
-  ВАЖНО: Instagram отправляет отметку просмотра пачкой вместе с запросами следующей сторис.
-  Поэтому скрипт не глушит весь запрос целиком, а вырезает из пачки только операцию «просмотрено».
+  УСТАНОВКА (iPhone, Safari): Userscripts из App Store → Настройки → Safari → Расширения → включить.
+  Затем открыть instagram.com в Safari, войти, обновить страницу.
 */
 
 (function () {
   'use strict';
 
-  if (window.__igGhostLoaded) return;
-  window.__igGhostLoaded = true;
+  if (window.__igGhostLoader) return;
+  window.__igGhostLoader = true;
+
+  var PAGE_SRC = String.raw`
+(function () {
+  'use strict';
+  if (window.__igGhostPage) return;
+  window.__igGhostPage = true;
+  try { document.documentElement.setAttribute('data-igghost', '1'); } catch (e) {}
 
   var STORE_KEY = 'igghost:on';
   var DUMP_KEY = 'igghost:dump';
-  var VERSION = '1.3.1';
+  var VERSION = '1.4.0';
   var state = { on: true, dump: false };
   try {
     state.on = localStorage.getItem(STORE_KEY) !== '0';
@@ -44,26 +48,10 @@
 
   var STATS = { seen: 0, stripped: 0, dropped: 0, passed: 0 };
 
-  /* ------------------------------------------------------------------ */
-  /*  Признаки отметки «просмотрено»                                    */
-  /* ------------------------------------------------------------------ */
-
   var MARKERS = [
-    'viewseenat',
-    'usestoriesseen',
-    'polarisstoriesseen',
-    'markstoryseen',
-    'stories_seen',
-    'story_seen',
-    'seen_story',
-    'storyseen',
-    'seenat',
-    'storiesviewed',
-    'storyviewed',
-    'viewedstory',
-    'seen_by',
-    'reel_seen',
-    'reels_seen'
+    'viewseenat', 'usestoriesseen', 'polarisstoriesseen', 'markstoryseen',
+    'stories_seen', 'story_seen', 'seen_story', 'storyseen', 'seenat',
+    'storiesviewed', 'storyviewed', 'viewedstory', 'seen_by', 'reel_seen', 'reels_seen'
   ];
 
   function textOf(body) {
@@ -95,7 +83,6 @@
     var u = String(url || '').split('?')[0];
     return /\/api\/v1\/media\/[^/]+\/seen/i.test(u) ||
            /\/seen$/i.test(u) ||
-           /\/seen\/$/i.test(u) ||
            /stories_seen/i.test(u);
   }
 
@@ -103,33 +90,23 @@
     return /graphql/i.test(String(url || ''));
   }
 
-  /* ------------------------------------------------------------------ */
-  /*  Вырезание операции из пачки запросов                              */
-  /* ------------------------------------------------------------------ */
-
-  // Возвращает { body, removed, left } либо null, если формат незнаком.
+  // Вырезает операцию «просмотрено» из пачки. null — формат незнаком.
   function stripFromBatch(text) {
     var trimmed = String(text).trim();
     if (!trimmed) return null;
 
-    // Формат 1: JSON-массив операций.
     if (trimmed.charAt(0) === '[') {
       try {
         var arr = JSON.parse(trimmed);
         if (!Array.isArray(arr)) return null;
         var kept = arr.filter(function (op) { return !looksSeen(JSON.stringify(op)); });
         if (kept.length === arr.length) return { body: text, removed: 0, left: arr.length };
-        return {
-          body: JSON.stringify(kept),
-          removed: arr.length - kept.length,
-          left: kept.length
-        };
+        return { body: JSON.stringify(kept), removed: arr.length - kept.length, left: kept.length };
       } catch (e) {
         return null;
       }
     }
 
-    // Формат 2: form-data с параметром queries.
     if (trimmed.indexOf('queries=') !== -1 && typeof URLSearchParams !== 'undefined') {
       try {
         var params = new URLSearchParams(trimmed);
@@ -140,11 +117,7 @@
         var survivors = list.filter(function (op) { return !looksSeen(JSON.stringify(op)); });
         if (survivors.length === list.length) return { body: text, removed: 0, left: list.length };
         params.set('queries', JSON.stringify(survivors));
-        return {
-          body: params.toString(),
-          removed: list.length - survivors.length,
-          left: survivors.length
-        };
+        return { body: params.toString(), removed: list.length - survivors.length, left: survivors.length };
       } catch (e) {
         return null;
       }
@@ -152,10 +125,6 @@
 
     return null;
   }
-
-  /* ------------------------------------------------------------------ */
-  /*  Журнал                                                            */
-  /* ------------------------------------------------------------------ */
 
   var LOG = [];
   var panel = null;
@@ -177,24 +146,16 @@
       ' · отброшено: ' + STATS.dropped + ' · пропущено: ' + STATS.passed;
   }
 
-  /* ------------------------------------------------------------------ */
-  /*  Решение: что делать с запросом                                    */
-  /* ------------------------------------------------------------------ */
-
-  // Возвращает { action: 'pass'|'drop'|'strip', body }
   function decide(url, body) {
     STATS.seen++;
-    if (state.dump) {
-      addLog('REQ', String(url).split('?')[0] + ' :: ' + textOf(body).slice(0, 220));
-    }
+    if (state.dump) addLog('REQ', String(url).split('?')[0] + ' :: ' + textOf(body).slice(0, 220));
     if (isSeenUrl(url)) {
       var t0 = textOf(body);
       if (!t0) return { action: 'drop', body: body };
       return { action: 'strip', body: t0 };
     }
     if (isBatchUrl(url)) {
-      var text = textOf(body);
-      var res = stripFromBatch(text);
+      var res = stripFromBatch(textOf(body));
       if (res && res.removed > 0) {
         if (res.left === 0) return { action: 'drop', body: body };
         return { action: 'strip', body: res.body };
@@ -209,10 +170,6 @@
   function fakeResponse() {
     return new Response(FAKE, { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
-
-  /* ------------------------------------------------------------------ */
-  /*  Перехват fetch / XHR / sendBeacon                                 */
-  /* ------------------------------------------------------------------ */
 
   try {
     var origFetch = window.fetch;
@@ -245,7 +202,6 @@
     var XHR = window.XMLHttpRequest;
     var origOpen = XHR.prototype.open;
     var origSend = XHR.prototype.send;
-    var origSetHeader = XHR.prototype.setRequestHeader;
 
     XHR.prototype.open = function (method, url) {
       try { this.__igUrl = url; this.__igMethod = method; } catch (e) {}
@@ -307,8 +263,7 @@
               STATS.stripped++;
               addLog('STRIP beacon', String(url).split('?')[0]);
               var type = (data && data.type) || 'text/plain;charset=UTF-8';
-              var blob = new Blob([verdict.body], { type: type });
-              return origBeacon.call(navigator, url, blob);
+              return origBeacon.call(navigator, url, new Blob([verdict.body], { type: type }));
             }
             STATS.passed++;
           }
@@ -318,10 +273,6 @@
     }
   } catch (e) {}
 
-  /* ------------------------------------------------------------------ */
-  /*  Самодиагностика                                                   */
-  /* ------------------------------------------------------------------ */
-
   var TEST_RESULTS = { fetch: '—', xhr: '—', beacon: '—' };
 
   function markResult(kind, ok) {
@@ -330,40 +281,33 @@
   }
 
   function runTest() {
-    var seenProbe = JSON.stringify([{ fb_api_req_friendly_name: 'useStoriesSeenMutation', variables: { viewSeenAt: 1 } }]);
-    var probeUrl = location.origin + '/api/graphql/';
+    var probe = JSON.stringify([{ fb_api_req_friendly_name: 'useStoriesSeenMutation', variables: { viewSeenAt: 1 } }]);
+    var url = location.origin + '/api/graphql/';
 
-    // fetch
     try {
-      fetch(probeUrl, { method: 'POST', body: seenProbe }).then(function (r) {
+      fetch(url, { method: 'POST', body: probe }).then(function (r) {
         return r.text();
       }).then(function (t) {
         markResult('fetch', String(t).indexOf('"data"') === 0 && String(t).length < 40);
       }).catch(function () { markResult('fetch', false); });
     } catch (e) { markResult('fetch', false); }
 
-    // XHR — заглушённый запрос должен вернуть ответ сразу
     try {
       var x = new XMLHttpRequest();
-      x.open('POST', probeUrl);
+      x.open('POST', url);
       x.onload = function () { markResult('xhr', x.getResponseHeader('Content-Type') === 'application/json'); };
       x.onerror = function () { markResult('xhr', false); };
-      x.send(seenProbe);
+      x.send(probe);
     } catch (e) { markResult('xhr', false); }
 
-    // beacon
     try {
       var before = STATS.seen;
-      navigator.sendBeacon(probeUrl, new Blob([seenProbe], { type: 'text/plain;charset=UTF-8' }));
+      navigator.sendBeacon(url, new Blob([probe], { type: 'text/plain;charset=UTF-8' }));
       markResult('beacon', STATS.seen > before);
     } catch (e) { markResult('beacon', false); }
 
     addLog('TEST', 'прогон самодиагностики');
   }
-
-  /* ------------------------------------------------------------------ */
-  /*  Кнопка и панель                                                   */
-  /* ------------------------------------------------------------------ */
 
   var button = null;
 
@@ -381,7 +325,7 @@
     var dm = panel.querySelector('[data-dump]');
     if (st) st.textContent = state.on ? 'перехват включён' : 'перехват ВЫКЛЮЧЕН';
     if (dm) {
-      dm.textContent = state.dump ? 'дамп тел: вкл' : 'дамп тел: выкл';
+      dm.textContent = state.dump ? 'дамп: вкл' : 'дамп: выкл';
       dm.style.color = state.dump ? '#7ee787' : '#eee';
     }
     if (sb) sb.textContent = statsLine();
@@ -445,24 +389,6 @@
     document.body.appendChild(button);
     paint();
 
-    // Проверяем, видны ли наши перехваты самому сайту: инлайн-скрипт выполняется в мире страницы.
-    var pageHook = (function () {
-      try {
-        var s = document.createElement('script');
-        s.textContent = "(function(){try{var f=window.fetch;document.documentElement.setAttribute('data-igghost-hook',(f&&f.__igGhost)?'1':'0')}catch(e){document.documentElement.setAttribute('data-igghost-hook','err')}})()";
-        document.documentElement.appendChild(s);
-        s.remove();
-        return document.documentElement.getAttribute('data-igghost-hook');
-      } catch (e) {
-        return null;
-      }
-    })();
-    var diag = button.getAttribute('data-diag') || '';
-    if (pageHook === '1') diag = 'хук виден странице: да';
-    else if (pageHook === '0') diag = 'хук НЕ виден странице (изолят)';
-    else if (pageHook === 'err') diag = 'инлайн-скрипт заблокирован CSP';
-    button.setAttribute('data-diag', diag);
-
     document.addEventListener('keydown', function (e) {
       if ((e.key === 'g' || e.key === 'G' || e.key === 'п' || e.key === 'П') &&
           !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -474,7 +400,7 @@
 
     setInterval(function () {
       if (button && !document.body.contains(button)) document.body.appendChild(button);
-      if (panel && !document.body.contains(panel)) { panel = null; }
+      if (panel && !document.body.contains(panel)) panel = null;
     }, 2500);
   }
 
@@ -491,13 +417,10 @@
     panel.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
       '<b data-state style="color:#9ad0a5"></b>' +
-      '<span style="color:#666">v' + VERSION + '</span>' +
+      '<span style="color:#666">v' + VERSION + ' · мир страницы</span>' +
       '<span data-close style="padding:2px 8px;border:1px solid #555;border-radius:6px">закрыть</span>' +
       '</div>' +
       '<div data-stats style="color:#8ab4f8;margin-bottom:8px"></div>' +
-      '<div data-hook style="margin-bottom:6px;color:#e3b341">' +
-        escapeHtml(button ? button.getAttribute('data-diag') || 'проверка мира: нет данных' : '') +
-      '</div>' +
       '<div data-tests style="margin-bottom:8px"></div>' +
       '<div style="display:flex;gap:6px;margin-bottom:10px">' +
       '<span data-test-run style="padding:4px 10px;border:1px solid #555;border-radius:6px">прогнать тест</span>' +
@@ -510,10 +433,7 @@
     panel.querySelector('[data-close]').addEventListener('click', showPanel);
     panel.querySelector('[data-test-run]').addEventListener('click', runTest);
     panel.querySelector('[data-toggle]').addEventListener('click', toggle);
-    panel.querySelector('[data-clear]').addEventListener('click', function () {
-      LOG = [];
-      paint();
-    });
+    panel.querySelector('[data-clear]').addEventListener('click', function () { LOG = []; paint(); });
     panel.querySelector('[data-dump]').addEventListener('click', function () {
       state.dump = !state.dump;
       try { localStorage.setItem(DUMP_KEY, state.dump ? '1' : '0'); } catch (e) {}
@@ -530,12 +450,90 @@
     buildUi();
   }
 
-  // Отладочный доступ к решателю (для проверки логики вне Safari).
   try {
-    window.__igGhostTest = {
-      decide: decide,
-      strip: stripFromBatch,
-      looksSeen: looksSeen
-    };
+    window.__igGhostTest = { decide: decide, strip: stripFromBatch, looksSeen: looksSeen };
   } catch (e) {}
+})();
+`;
+
+  /* ------------------------------------------------------------------ */
+  /*  Загрузчик: запускает PAGE_SRC в мире страницы и сторожит старт.    */
+  /* ------------------------------------------------------------------ */
+
+  var tries = 0;
+
+  function injectPage() {
+    if (document.documentElement && document.documentElement.getAttribute('data-igghost') === '1') return true;
+    var host = document.documentElement || document.head;
+    if (!host) return false;
+
+    try {
+      var s = document.createElement('script');
+      var blobUrl = null;
+      try {
+        blobUrl = URL.createObjectURL(new Blob([PAGE_SRC], { type: 'application/javascript' }));
+        s.src = blobUrl;
+      } catch (e) {
+        var donor = document.querySelector('script[nonce]');
+        if (!donor) return false;
+        s.setAttribute('nonce', donor.getAttribute('nonce') || '');
+        s.textContent = PAGE_SRC;
+      }
+      s.setAttribute('data-igghost-loader', '1');
+      host.appendChild(s);
+      if (blobUrl) setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 10000);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Ждём корень документа быстро, чтобы успеть до кода Инстаграма.
+  function waitForRoot() {
+    if (document.documentElement) {
+      injectPage();
+      setTimeout(report, 300);
+      return;
+    }
+    tries++;
+    if (tries > 200) {
+      showFail();
+      return;
+    }
+    setTimeout(waitForRoot, 20);
+  }
+
+  function report() {
+    try {
+      if (document.documentElement && document.documentElement.getAttribute('data-igghost') === '1') return;
+      tries++;
+      if (tries > 220) {
+        showFail();
+        return;
+      }
+      injectPage();
+      setTimeout(report, 400);
+    } catch (e) {
+      showFail();
+    }
+  }
+
+  function showFail() {
+    try {
+      if (!document.body || document.querySelector('[data-igghost-fail]')) return;
+      var d = document.createElement('div');
+      d.setAttribute('data-igghost-fail', '1');
+      d.textContent = 'IG Ghost: скрипт не запустился в странице. Тап — подробности.';
+      d.style.cssText = 'position:fixed;left:8px;bottom:90px;max-width:240px;z-index:2147483647;' +
+        'background:rgba(120,30,30,0.95);color:#fff;font:11px/1.4 system-ui;padding:8px;border-radius:8px';
+      d.addEventListener('click', function () {
+        d.textContent = 'Userscripts не дал выполнить скрипт на этой странице. ' +
+          'Проверь: расширение включено и instagram.com в списке разрешённых. ' +
+          'Если строка появляется снова — смени менеджер (Stay, Scripting).';
+      });
+      document.body.appendChild(d);
+    } catch (e) {}
+  }
+
+  waitForRoot();
 })();

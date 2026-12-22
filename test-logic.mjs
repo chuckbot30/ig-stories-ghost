@@ -43,7 +43,13 @@ globalThis.localStorage = { getItem: () => null, setItem: noop };
 globalThis.Response = windowStub.Response;
 globalThis.fetch = windowStub.fetch;
 
-const src = fs.readFileSync(new URL('./ig-stories-ghost.user.js', import.meta.url), 'utf8');
+const file = fs.readFileSync(new URL('./ig-stories-ghost.user.js', import.meta.url), 'utf8');
+
+// Рабочий код лежит внутри String.raw`...` — достаём его и выполняем как страница.
+const open = file.indexOf('String.raw`') + 'String.raw`'.length;
+const close = file.lastIndexOf('\n`;');
+const src = file.slice(open, close);
+
 // eslint-disable-next-line no-new-func
 new Function('window', 'document', 'navigator', 'localStorage', 'Response', 'fetch', 'Blob', 'XMLHttpRequest', src)(
   windowStub, globalThis.document, globalThis.navigator, globalThis.localStorage,
