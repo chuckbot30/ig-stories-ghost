@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name         IG Stories Ghost — невидимый просмотр сторис
 // @namespace    ig-stories-ghost
-// @version      1.2.0
+// @version      1.3.1
 // @description  Вырезает из запросов Instagram отметку «просмотрено», поэтому ты не попадаешь в список зрителей. Работает и на закрытых аккаунтах, где уже подписан. Панель диагностики.
 // @author       local
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @run-at       document-start
+// @inject-into  page
 // @noframes
 // @grant        none
 // @license      MIT
@@ -33,10 +34,12 @@
   window.__igGhostLoaded = true;
 
   var STORE_KEY = 'igghost:on';
-  var VERSION = '1.2.0';
-  var state = { on: true };
+  var DUMP_KEY = 'igghost:dump';
+  var VERSION = '1.3.1';
+  var state = { on: true, dump: false };
   try {
     state.on = localStorage.getItem(STORE_KEY) !== '0';
+    state.dump = localStorage.getItem(DUMP_KEY) === '1';
   } catch (e) {}
 
   var STATS = { seen: 0, stripped: 0, dropped: 0, passed: 0 };
@@ -54,7 +57,13 @@
     'story_seen',
     'seen_story',
     'storyseen',
-    'seenat'
+    'seenat',
+    'storiesviewed',
+    'storyviewed',
+    'viewedstory',
+    'seen_by',
+    'reel_seen',
+    'reels_seen'
   ];
 
   function textOf(body) {
@@ -175,6 +184,9 @@
   // Возвращает { action: 'pass'|'drop'|'strip', body }
   function decide(url, body) {
     STATS.seen++;
+    if (state.dump) {
+      addLog('REQ', String(url).split('?')[0] + ' :: ' + textOf(body).slice(0, 220));
+    }
     if (isSeenUrl(url)) {
       var t0 = textOf(body);
       if (!t0) return { action: 'drop', body: body };
@@ -226,6 +238,7 @@
       } catch (e) {}
       return origFetch.apply(this, arguments);
     };
+    try { window.fetch.__igGhost = true; } catch (e) {}
   } catch (e) {}
 
   try {
@@ -365,7 +378,12 @@
     var sb = panel.querySelector('[data-stats]');
     var lg = panel.querySelector('[data-log]');
     var tr = panel.querySelector('[data-tests]');
+    var dm = panel.querySelector('[data-dump]');
     if (st) st.textContent = state.on ? 'перехват включён' : 'перехват ВЫКЛЮЧЕН';
+    if (dm) {
+      dm.textContent = state.dump ? 'дамп тел: вкл' : 'дамп тел: выкл';
+      dm.style.color = state.dump ? '#7ee787' : '#eee';
+    }
     if (sb) sb.textContent = statsLine();
     if (tr) {
       tr.innerHTML = ['fetch', 'xhr', 'beacon'].map(function (k) {
@@ -427,6 +445,24 @@
     document.body.appendChild(button);
     paint();
 
+    // Проверяем, видны ли наши перехваты самому сайту: инлайн-скрипт выполняется в мире страницы.
+    var pageHook = (function () {
+      try {
+        var s = document.createElement('script');
+        s.textContent = "(function(){try{var f=window.fetch;document.documentElement.setAttribute('data-igghost-hook',(f&&f.__igGhost)?'1':'0')}catch(e){document.documentElement.setAttribute('data-igghost-hook','err')}})()";
+        document.documentElement.appendChild(s);
+        s.remove();
+        return document.documentElement.getAttribute('data-igghost-hook');
+      } catch (e) {
+        return null;
+      }
+    })();
+    var diag = button.getAttribute('data-diag') || '';
+    if (pageHook === '1') diag = 'хук виден странице: да';
+    else if (pageHook === '0') diag = 'хук НЕ виден странице (изолят)';
+    else if (pageHook === 'err') diag = 'инлайн-скрипт заблокирован CSP';
+    button.setAttribute('data-diag', diag);
+
     document.addEventListener('keydown', function (e) {
       if ((e.key === 'g' || e.key === 'G' || e.key === 'п' || e.key === 'П') &&
           !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -459,10 +495,14 @@
       '<span data-close style="padding:2px 8px;border:1px solid #555;border-radius:6px">закрыть</span>' +
       '</div>' +
       '<div data-stats style="color:#8ab4f8;margin-bottom:8px"></div>' +
+      '<div data-hook style="margin-bottom:6px;color:#e3b341">' +
+        escapeHtml(button ? button.getAttribute('data-diag') || 'проверка мира: нет данных' : '') +
+      '</div>' +
       '<div data-tests style="margin-bottom:8px"></div>' +
       '<div style="display:flex;gap:6px;margin-bottom:10px">' +
       '<span data-test-run style="padding:4px 10px;border:1px solid #555;border-radius:6px">прогнать тест</span>' +
       '<span data-toggle style="padding:4px 10px;border:1px solid #555;border-radius:6px">вкл/выкл</span>' +
+      '<span data-dump style="padding:4px 10px;border:1px solid #555;border-radius:6px"></span>' +
       '<span data-clear style="padding:4px 10px;border:1px solid #555;border-radius:6px">очистить</span>' +
       '</div>' +
       '<div style="border-top:1px solid #333;padding-top:8px" data-log></div>';
@@ -472,6 +512,11 @@
     panel.querySelector('[data-toggle]').addEventListener('click', toggle);
     panel.querySelector('[data-clear]').addEventListener('click', function () {
       LOG = [];
+      paint();
+    });
+    panel.querySelector('[data-dump]').addEventListener('click', function () {
+      state.dump = !state.dump;
+      try { localStorage.setItem(DUMP_KEY, state.dump ? '1' : '0'); } catch (e) {}
       paint();
     });
 

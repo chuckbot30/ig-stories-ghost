@@ -8,10 +8,17 @@ class BlobStub {
 }
 
 const listeners = [];
-const el = () => ({
-  style: {}, setAttribute: noop, appendChild: noop, addEventListener: noop,
-  querySelector: () => el(), textContent: '', innerHTML: '', remove: noop, contains: () => true
-});
+const el = () => {
+  const attrs = new Map();
+  const node = {
+    style: {}, appendChild: noop, addEventListener: noop, remove: noop, contains: () => true,
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    querySelector: () => el(),
+    textContent: '', innerHTML: ''
+  };
+  return node;
+};
 
 const windowStub = {
   __igGhostLoaded: false,
