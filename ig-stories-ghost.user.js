@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG Stories Ghost — невидимый просмотр сторис
 // @namespace    ig-stories-ghost
-// @version      1.7.0
+// @version      1.8.0
 // @description  Вырезает из запросов Instagram отметку «просмотрено», поэтому ты не попадаешь в список зрителей. Работает и на закрытых аккаунтах, где уже подписан. Панель диагностики.
 // @author       local
 // @match        https://www.instagram.com/*
@@ -39,7 +39,7 @@
 
   var STORE_KEY = 'igghost:on';
   var DUMP_KEY = 'igghost:dump';
-  var VERSION = '1.7.0';
+  var VERSION = '1.8.0';
   var state = { on: true, dump: true, sample: false };
   var SAMPLES = [];
   try {
@@ -47,7 +47,7 @@
     state.dump = localStorage.getItem(DUMP_KEY) !== '0';
   } catch (e) {}
 
-  var STATS = { seen: 0, stripped: 0, dropped: 0, passed: 0 };
+  var STATS = { seen: 0, stripped: 0, dropped: 0, passed: 0, unreadable: 0 };
 
   var MARKERS = [
     'viewseenat', 'usestoriesseen', 'polarisstoriesseen', 'markstoryseen',
@@ -55,7 +55,7 @@
     'storiesviewed', 'storyviewed', 'viewedstory', 'seen_by', 'reel_seen', 'reels_seen',
     'story_media_id', 'story_reel_media', 'reel_media_ids', 'ticket_id',
     'viewed_at', 'seen_at', 'story_ids', 'story_media_ids', 'tray_session_id',
-    '&#x1f441;'
+    'seen'
   ];
 
   // Блобы иногда создаются до установки перехвата, поэтому учим Blob помнить своё содержимое.
@@ -167,24 +167,46 @@
 
   function statsLine() {
     return 'увидено: ' + STATS.seen + ' · вырезано: ' + STATS.stripped +
-      ' · отброшено: ' + STATS.dropped + ' · пропущено: ' + STATS.passed;
+      ' · отброшено: ' + STATS.dropped + ' · пропущено: ' + STATS.passed +
+      (STATS.unreadable ? ' · без тела: ' + STATS.unreadable : '');
+  }
+
+  // Шпион имён операций: чтобы не гонять длинные образцы, собираем короткие
+  // названия graphql-операций и показываем счётчиком. По ним видно цель.
+  var NAMES = {};
+
+  function noteNames(text) {
+    if (!text) return;
+    var re = /"?fb_api_req_friendly_name"?\s*[:=]\s*"?([A-Za-z0-9_]+)/g;
+    var m, found = 0;
+    while ((m = re.exec(text)) && found < 5) {
+      var n = m[1];
+      NAMES[n] = (NAMES[n] || 0) + 1;
+      found++;
+    }
+    if (!found) {
+      var d = text.match(/"?doc_id"?\s*[:=]\s*"?(\d{6,})/);
+      if (d) NAMES['doc:' + d[1]] = (NAMES['doc:' + d[1]] || 0) + 1;
+    }
   }
 
   function decide(url, body, method) {
     STATS.seen++;
     var m = String(method || '').toUpperCase() || 'GET';
-    if (state.dump) addLog('REQ', m + ' ' + String(url).split('?')[0] + ' :: ' + textOf(body).slice(0, 220));
+    var shown = textOf(body);
+    if (isBatchUrl(url) && m === 'POST' && !shown) STATS.unreadable++;
+    if (isBatchUrl(url)) noteNames(shown);
+    if (state.dump) addLog('REQ', m + ' ' + String(url).split('?')[0] + ' :: ' + shown.slice(0, 220));
     if (state.sample && SAMPLES.length < 12) {
-      SAMPLES.push(m + ' ' + url + '\nBODY: ' + textOf(body).slice(0, 2000));
+      SAMPLES.push(m + ' ' + url + '\nBODY: ' + shown.slice(0, 2000));
       addLog('SAMPLE', 'снято ' + SAMPLES.length + ' из 12');
     }
     if (isSeenUrl(url)) {
-      var t0 = textOf(body);
-      if (!t0) return { action: 'drop', body: body };
-      return { action: 'strip', body: t0 };
+      if (!shown) return { action: 'drop', body: body };
+      return { action: 'strip', body: shown };
     }
     if (isBatchUrl(url)) {
-      var res = stripFromBatch(textOf(body));
+      var res = stripFromBatch(shown);
       if (res && res.removed > 0) {
         if (res.left === 0) return { action: 'drop', body: body };
         return { action: 'strip', body: res.body };
@@ -372,7 +394,15 @@
     var tr = panel.querySelector('[data-tests]');
     var dm = panel.querySelector('[data-dump]');
     var bx = panel.querySelector('[data-box]');
+    var nm = panel.querySelector('[data-names]');
     if (bx) bx.value = SAMPLES.length ? SAMPLES.join('\n\n———\n\n') : 'образцов нет';
+    if (nm) {
+      var list = Object.keys(NAMES).map(function (k) { return [k, NAMES[k]]; })
+        .sort(function (a, b) { return b[1] - a[1]; }).slice(0, 12);
+      nm.innerHTML = list.length
+        ? list.map(function (p) { return '<div>' + escapeHtml(p[0]) + ' ×' + p[1] + '</div>'; }).join('')
+        : '<div style="color:#888">имена появятся после открытия сторис</div>';
+    }
     if (st) st.textContent = state.on ? 'перехват включён' : 'перехват ВЫКЛЮЧЕН';
     if (dm) {
       dm.textContent = state.dump ? 'дамп: вкл' : 'дамп: выкл';
@@ -471,6 +501,8 @@
       '<span data-close style="padding:2px 8px;border:1px solid #555;border-radius:6px">закрыть</span>' +
       '</div>' +
       '<div data-stats style="color:#8ab4f8;margin-bottom:8px"></div>' +
+      '<div style="color:#9ad0a5;margin-bottom:4px">имена запросов:</div>' +
+      '<div data-names style="color:#ddd;margin-bottom:8px"></div>' +
       '<div data-tests style="margin-bottom:8px"></div>' +
       '<div style="display:flex;gap:6px;margin-bottom:10px">' +
       '<span data-test-run style="padding:4px 10px;border:1px solid #555;border-radius:6px">прогнать тест</span>' +
@@ -534,7 +566,7 @@
   /* ------------------------------------------------------------------ */
 
   var tries = 0;
-  var LOADER_VERSION = '1.7.0';
+  var LOADER_VERSION = '1.8.0';
 
   function injectInline() {
     var donor = document.querySelector('script[nonce]');
@@ -625,7 +657,7 @@
     var started = root && root.getAttribute('data-igghost') === '1';
     var hooked = root && root.getAttribute('data-igghost-hooked') === '1';
     if (hooked) {
-      setChip('Заблокировано запросов: смотри журнал (долгий тап по 👻). Если пусто — перехват встал, но запросы другие: включи «дамп».', 'rgba(30,120,70,0.92)');
+      setChip('Открой панель (долгий тап) → блок «имена запросов»: пришли скрин этих строк пока открыта сторис. Если там есть строка со seen/view — она и есть цель.', 'rgba(30,120,70,0.92)');
     } else if (started) {
       setChip('Код страницы выполнился, но window.fetch не переопределился. Скорее всего Инстаграм успел раньше — перезагрузи страницу.', 'rgba(150,110,20,0.95)');
     } else {
