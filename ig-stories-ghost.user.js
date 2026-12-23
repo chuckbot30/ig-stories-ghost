@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         IG Stories Ghost — невидимый просмотр сторис
+// @name         IG Stories Ghost вЂ” РЅРµРІРёРґРёРјС‹Р№ РїСЂРѕСЃРјРѕС‚СЂ СЃС‚РѕСЂРёСЃ
 // @namespace    ig-stories-ghost
-// @version      1.4.0
-// @description  Вырезает из запросов Instagram отметку «просмотрено», поэтому ты не попадаешь в список зрителей. Работает и на закрытых аккаунтах, где уже подписан. Панель диагностики.
+// @version      1.5.0
+// @description  Р’С‹СЂРµР·Р°РµС‚ РёР· Р·Р°РїСЂРѕСЃРѕРІ Instagram РѕС‚РјРµС‚РєСѓ В«РїСЂРѕСЃРјРѕС‚СЂРµРЅРѕВ», РїРѕСЌС‚РѕРјСѓ С‚С‹ РЅРµ РїРѕРїР°РґР°РµС€СЊ РІ СЃРїРёСЃРѕРє Р·СЂРёС‚РµР»РµР№. Р Р°Р±РѕС‚Р°РµС‚ Рё РЅР° Р·Р°РєСЂС‹С‚С‹С… Р°РєРєР°СѓРЅС‚Р°С…, РіРґРµ СѓР¶Рµ РїРѕРґРїРёСЃР°РЅ. РџР°РЅРµР»СЊ РґРёР°РіРЅРѕСЃС‚РёРєРё.
 // @author       local
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
@@ -13,15 +13,15 @@
 // ==/UserScript==
 
 /*
-  УСТРОЙСТВО
-  Расширения Safari выполняют userscript в изолированном мире: DOM общий, а window и fetch свои.
-  Подмена fetch в изолированном мире странице не видна, поэтому весь рабочий код здесь
-  заворачивается в строку PAGE_SRC и запускается уже в мире страницы. Запуск — через blob: URL,
-  потому что CSP Инстаграма запрещает инлайновые скрипты без nonce, но blob: в script-src разрешён.
-  Этот файл в изолированном мире только внедряет PAGE_SRC и сторожит, что тот действительно стартовал.
+  РЈРЎРўР РћР™РЎРўР’Рћ
+  Р Р°СЃС€РёСЂРµРЅРёСЏ Safari РІС‹РїРѕР»РЅСЏСЋС‚ userscript РІ РёР·РѕР»РёСЂРѕРІР°РЅРЅРѕРј РјРёСЂРµ: DOM РѕР±С‰РёР№, Р° window Рё fetch СЃРІРѕРё.
+  РџРѕРґРјРµРЅР° fetch РІ РёР·РѕР»РёСЂРѕРІР°РЅРЅРѕРј РјРёСЂРµ СЃС‚СЂР°РЅРёС†Рµ РЅРµ РІРёРґРЅР°, РїРѕСЌС‚РѕРјСѓ РІРµСЃСЊ СЂР°Р±РѕС‡РёР№ РєРѕРґ Р·РґРµСЃСЊ
+  Р·Р°РІРѕСЂР°С‡РёРІР°РµС‚СЃСЏ РІ СЃС‚СЂРѕРєСѓ PAGE_SRC Рё Р·Р°РїСѓСЃРєР°РµС‚СЃСЏ СѓР¶Рµ РІ РјРёСЂРµ СЃС‚СЂР°РЅРёС†С‹. Р—Р°РїСѓСЃРє вЂ” С‡РµСЂРµР· blob: URL,
+  РїРѕС‚РѕРјСѓ С‡С‚Рѕ CSP РРЅСЃС‚Р°РіСЂР°РјР° Р·Р°РїСЂРµС‰Р°РµС‚ РёРЅР»Р°Р№РЅРѕРІС‹Рµ СЃРєСЂРёРїС‚С‹ Р±РµР· nonce, РЅРѕ blob: РІ script-src СЂР°Р·СЂРµС€С‘РЅ.
+  Р­С‚РѕС‚ С„Р°Р№Р» РІ РёР·РѕР»РёСЂРѕРІР°РЅРЅРѕРј РјРёСЂРµ С‚РѕР»СЊРєРѕ РІРЅРµРґСЂСЏРµС‚ PAGE_SRC Рё СЃС‚РѕСЂРѕР¶РёС‚, С‡С‚Рѕ С‚РѕС‚ РґРµР№СЃС‚РІРёС‚РµР»СЊРЅРѕ СЃС‚Р°СЂС‚РѕРІР°Р».
 
-  УСТАНОВКА (iPhone, Safari): Userscripts из App Store → Настройки → Safari → Расширения → включить.
-  Затем открыть instagram.com в Safari, войти, обновить страницу.
+  РЈРЎРўРђРќРћР’РљРђ (iPhone, Safari): Userscripts РёР· App Store в†’ РќР°СЃС‚СЂРѕР№РєРё в†’ Safari в†’ Р Р°СЃС€РёСЂРµРЅРёСЏ в†’ РІРєР»СЋС‡РёС‚СЊ.
+  Р—Р°С‚РµРј РѕС‚РєСЂС‹С‚СЊ instagram.com РІ Safari, РІРѕР№С‚Рё, РѕР±РЅРѕРІРёС‚СЊ СЃС‚СЂР°РЅРёС†Сѓ.
 */
 
 (function () {
@@ -39,11 +39,11 @@
 
   var STORE_KEY = 'igghost:on';
   var DUMP_KEY = 'igghost:dump';
-  var VERSION = '1.4.0';
-  var state = { on: true, dump: false };
+  var VERSION = '1.5.0';
+  var state = { on: true, dump: true };
   try {
     state.on = localStorage.getItem(STORE_KEY) !== '0';
-    state.dump = localStorage.getItem(DUMP_KEY) === '1';
+    state.dump = localStorage.getItem(DUMP_KEY) !== '0';
   } catch (e) {}
 
   var STATS = { seen: 0, stripped: 0, dropped: 0, passed: 0 };
@@ -90,7 +90,7 @@
     return /graphql/i.test(String(url || ''));
   }
 
-  // Вырезает операцию «просмотрено» из пачки. null — формат незнаком.
+  // Р’С‹СЂРµР·Р°РµС‚ РѕРїРµСЂР°С†РёСЋ В«РїСЂРѕСЃРјРѕС‚СЂРµРЅРѕВ» РёР· РїР°С‡РєРё. null вЂ” С„РѕСЂРјР°С‚ РЅРµР·РЅР°РєРѕРј.
   function stripFromBatch(text) {
     var trimmed = String(text).trim();
     if (!trimmed) return null;
@@ -142,8 +142,8 @@
   }
 
   function statsLine() {
-    return 'увидено: ' + STATS.seen + ' · вырезано: ' + STATS.stripped +
-      ' · отброшено: ' + STATS.dropped + ' · пропущено: ' + STATS.passed;
+    return 'СѓРІРёРґРµРЅРѕ: ' + STATS.seen + ' В· РІС‹СЂРµР·Р°РЅРѕ: ' + STATS.stripped +
+      ' В· РѕС‚Р±СЂРѕС€РµРЅРѕ: ' + STATS.dropped + ' В· РїСЂРѕРїСѓС‰РµРЅРѕ: ' + STATS.passed;
   }
 
   function decide(url, body) {
@@ -185,7 +185,7 @@
           }
           if (verdict.action === 'strip') {
             STATS.stripped++;
-            addLog('STRIP', url.split('?')[0] + ' → ' + String(verdict.body).slice(0, 120));
+            addLog('STRIP', url.split('?')[0] + ' в†’ ' + String(verdict.body).slice(0, 120));
             var opts = init || {};
             opts.body = verdict.body;
             return origFetch.call(this, input, opts);
@@ -196,6 +196,7 @@
       return origFetch.apply(this, arguments);
     };
     try { window.fetch.__igGhost = true; } catch (e) {}
+    try { document.documentElement.setAttribute('data-igghost-hooked', '1'); } catch (e) {}
   } catch (e) {}
 
   try {
@@ -237,7 +238,7 @@
           }
           if (verdict.action === 'strip') {
             STATS.stripped++;
-            addLog('STRIP xhr', this.__igUrl + ' → ' + String(verdict.body).slice(0, 120));
+            addLog('STRIP xhr', this.__igUrl + ' в†’ ' + String(verdict.body).slice(0, 120));
             return origSend.call(this, verdict.body);
           }
           STATS.passed++;
@@ -273,10 +274,10 @@
     }
   } catch (e) {}
 
-  var TEST_RESULTS = { fetch: '—', xhr: '—', beacon: '—' };
+  var TEST_RESULTS = { fetch: 'вЂ”', xhr: 'вЂ”', beacon: 'вЂ”' };
 
   function markResult(kind, ok) {
-    TEST_RESULTS[kind] = ok ? 'OK' : 'НЕ РАБОТАЕТ';
+    TEST_RESULTS[kind] = ok ? 'OK' : 'РќР• Р РђР‘РћРўРђР•Рў';
     paint();
   }
 
@@ -306,14 +307,14 @@
       markResult('beacon', STATS.seen > before);
     } catch (e) { markResult('beacon', false); }
 
-    addLog('TEST', 'прогон самодиагностики');
+    addLog('TEST', 'РїСЂРѕРіРѕРЅ СЃР°РјРѕРґРёР°РіРЅРѕСЃС‚РёРєРё');
   }
 
   var button = null;
 
   function paint() {
     if (button) {
-      button.textContent = state.on ? '👻' : '🕶';
+      button.textContent = state.on ? 'рџ‘»' : 'рџ•¶';
       button.style.opacity = state.on ? '1' : '0.55';
       button.style.background = state.on ? 'rgba(38,165,90,0.92)' : 'rgba(60,60,60,0.85)';
     }
@@ -323,16 +324,16 @@
     var lg = panel.querySelector('[data-log]');
     var tr = panel.querySelector('[data-tests]');
     var dm = panel.querySelector('[data-dump]');
-    if (st) st.textContent = state.on ? 'перехват включён' : 'перехват ВЫКЛЮЧЕН';
+    if (st) st.textContent = state.on ? 'РїРµСЂРµС…РІР°С‚ РІРєР»СЋС‡С‘РЅ' : 'РїРµСЂРµС…РІР°С‚ Р’Р«РљР›Р®Р§Р•Рќ';
     if (dm) {
-      dm.textContent = state.dump ? 'дамп: вкл' : 'дамп: выкл';
+      dm.textContent = state.dump ? 'РґР°РјРї: РІРєР»' : 'РґР°РјРї: РІС‹РєР»';
       dm.style.color = state.dump ? '#7ee787' : '#eee';
     }
     if (sb) sb.textContent = statsLine();
     if (tr) {
       tr.innerHTML = ['fetch', 'xhr', 'beacon'].map(function (k) {
         var v = TEST_RESULTS[k];
-        var color = v === 'OK' ? '#7ee787' : (v === '—' ? '#e3b341' : '#ff7b72');
+        var color = v === 'OK' ? '#7ee787' : (v === 'вЂ”' ? '#e3b341' : '#ff7b72');
         return '<div>' + k + ': <b style="color:' + color + '">' + escapeHtml(v) + '</b></div>';
       }).join('');
     }
@@ -342,14 +343,14 @@
             return '<div style="margin-bottom:4px"><b>' + r.t + ' ' + escapeHtml(r.kind) + '</b><br>' +
               '<span style="color:#8ab4f8">' + escapeHtml(r.info) + '</span></div>';
           }).join('')
-        : '<div style="color:#888">пусто — открой сторис</div>';
+        : '<div style="color:#888">РїСѓСЃС‚Рѕ вЂ” РѕС‚РєСЂРѕР№ СЃС‚РѕСЂРёСЃ</div>';
     }
   }
 
   function toggle() {
     state.on = !state.on;
     try { localStorage.setItem(STORE_KEY, state.on ? '1' : '0'); } catch (e) {}
-    addLog(state.on ? 'ON' : 'OFF', 'переключатель');
+    addLog(state.on ? 'ON' : 'OFF', 'РїРµСЂРµРєР»СЋС‡Р°С‚РµР»СЊ');
   }
 
   function buildUi() {
@@ -390,7 +391,7 @@
     paint();
 
     document.addEventListener('keydown', function (e) {
-      if ((e.key === 'g' || e.key === 'G' || e.key === 'п' || e.key === 'П') &&
+      if ((e.key === 'g' || e.key === 'G' || e.key === 'Рї' || e.key === 'Рџ') &&
           !e.ctrlKey && !e.metaKey && !e.altKey) {
         var t = e.target;
         if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -417,16 +418,16 @@
     panel.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
       '<b data-state style="color:#9ad0a5"></b>' +
-      '<span style="color:#666">v' + VERSION + ' · мир страницы</span>' +
-      '<span data-close style="padding:2px 8px;border:1px solid #555;border-radius:6px">закрыть</span>' +
+      '<span style="color:#666">v' + VERSION + ' В· РјРёСЂ СЃС‚СЂР°РЅРёС†С‹</span>' +
+      '<span data-close style="padding:2px 8px;border:1px solid #555;border-radius:6px">Р·Р°РєСЂС‹С‚СЊ</span>' +
       '</div>' +
       '<div data-stats style="color:#8ab4f8;margin-bottom:8px"></div>' +
       '<div data-tests style="margin-bottom:8px"></div>' +
       '<div style="display:flex;gap:6px;margin-bottom:10px">' +
-      '<span data-test-run style="padding:4px 10px;border:1px solid #555;border-radius:6px">прогнать тест</span>' +
-      '<span data-toggle style="padding:4px 10px;border:1px solid #555;border-radius:6px">вкл/выкл</span>' +
+      '<span data-test-run style="padding:4px 10px;border:1px solid #555;border-radius:6px">РїСЂРѕРіРЅР°С‚СЊ С‚РµСЃС‚</span>' +
+      '<span data-toggle style="padding:4px 10px;border:1px solid #555;border-radius:6px">РІРєР»/РІС‹РєР»</span>' +
       '<span data-dump style="padding:4px 10px;border:1px solid #555;border-radius:6px"></span>' +
-      '<span data-clear style="padding:4px 10px;border:1px solid #555;border-radius:6px">очистить</span>' +
+      '<span data-clear style="padding:4px 10px;border:1px solid #555;border-radius:6px">РѕС‡РёСЃС‚РёС‚СЊ</span>' +
       '</div>' +
       '<div style="border-top:1px solid #333;padding-top:8px" data-log></div>';
 
@@ -457,10 +458,24 @@
 `;
 
   /* ------------------------------------------------------------------ */
-  /*  Загрузчик: запускает PAGE_SRC в мире страницы и сторожит старт.    */
+  /*  Р—Р°РіСЂСѓР·С‡РёРє: Р·Р°РїСѓСЃРєР°РµС‚ PAGE_SRC РІ РјРёСЂРµ СЃС‚СЂР°РЅРёС†С‹ Рё СЃС‚РѕСЂРѕР¶РёС‚ СЃС‚Р°СЂС‚.    */
   /* ------------------------------------------------------------------ */
 
   var tries = 0;
+  var LOADER_VERSION = '1.5.0';
+
+  function injectInline() {
+    var donor = document.querySelector('script[nonce]');
+    if (!donor) return false;
+    var host = document.documentElement || document.head;
+    if (!host) return false;
+    var s = document.createElement('script');
+    s.setAttribute('nonce', donor.getAttribute('nonce') || '');
+    s.textContent = PAGE_SRC;
+    s.setAttribute('data-igghost-loader', 'inline');
+    host.appendChild(s);
+    return true;
+  }
 
   function injectPage() {
     if (document.documentElement && document.documentElement.getAttribute('data-igghost') === '1') return true;
@@ -472,68 +487,118 @@
       var blobUrl = null;
       try {
         blobUrl = URL.createObjectURL(new Blob([PAGE_SRC], { type: 'application/javascript' }));
-        s.src = blobUrl;
       } catch (e) {
-        var donor = document.querySelector('script[nonce]');
-        if (!donor) return false;
-        s.setAttribute('nonce', donor.getAttribute('nonce') || '');
-        s.textContent = PAGE_SRC;
+        return injectInline();
       }
-      s.setAttribute('data-igghost-loader', '1');
+      if (!blobUrl) return injectInline();
+
+      s.src = blobUrl;
+      s.setAttribute('data-igghost-loader', 'blob');
+      s.addEventListener('error', function () {
+        // blob РЅРµ РїСЂРѕС€С‘Р» вЂ” РїСЂРѕР±СѓРµРј РёРЅР»Р°Р№РЅ СЃ nonce
+        injectInline();
+      });
       host.appendChild(s);
-      if (blobUrl) setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 10000);
+      setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 15000);
       return true;
     } catch (e) {
-      return false;
+      return injectInline();
     }
   }
 
-  // Ждём корень документа быстро, чтобы успеть до кода Инстаграма.
+  /* ------------------------------------------------------------------ */
+  /*  РџР»Р°С€РєР° СЃРѕСЃС‚РѕСЏРЅРёСЏ вЂ” РІСЃРµРіРґР° РЅР° СЌРєСЂР°РЅРµ, С‡С‚РѕР±С‹ СЃР±РѕР№ РЅРµ Р±С‹Р» РјРѕР»С‡Р°Р»РёРІС‹Рј  */
+  /* ------------------------------------------------------------------ */
+
+  var chip = null;
+
+  function chipNode() {
+    if (chip && document.body && document.body.contains(chip)) return chip;
+    if (!document.body) return null;
+    chip = document.createElement('div');
+    chip.setAttribute('data-igghost-chip', '1');
+    chip.style.cssText = 'position:fixed;left:8px;bottom:90px;max-width:250px;z-index:2147483647;' +
+      'font:11px/1.35 ui-monospace,Menlo,monospace;padding:6px 8px;border-radius:8px;' +
+      'box-shadow:0 2px 8px rgba(0,0,0,0.4);color:#fff';
+    document.body.appendChild(chip);
+    return chip;
+  }
+
+  function setChip(text, bg) {
+    var el = chipNode();
+    if (!el) return;
+    el.textContent = text;
+    el.style.background = bg;
+  }
+
+  function checkState() {
+    try {
+      var root = document.documentElement;
+      var started = root && root.getAttribute('data-igghost') === '1';
+      var hooked = root && root.getAttribute('data-igghost-hooked') === '1';
+      if (hooked) {
+        setChip('IG Ghost: РїРµСЂРµС…РІР°С‚ СЂР°Р±РѕС‚Р°РµС‚ (v' + LOADER_VERSION + ')', 'rgba(30,120,70,0.92)');
+      } else if (started) {
+        setChip('IG Ghost: СЃРєСЂРёРїС‚ Р·Р°РїСѓС‰РµРЅ, РЅРѕ С…СѓРє РЅРµ РІСЃС‚Р°Р» вЂ” С‚Р°Рї', 'rgba(150,110,20,0.95)');
+      } else {
+        setChip('IG Ghost: РЅРµ РІРЅРµРґСЂРёР»СЃСЏ РІ СЃС‚СЂР°РЅРёС†Сѓ вЂ” С‚Р°Рї', 'rgba(140,30,30,0.95)');
+      }
+    } catch (e) {}
+  }
+
+  function chipHint() {
+    var root = document.documentElement;
+    var started = root && root.getAttribute('data-igghost') === '1';
+    var hooked = root && root.getAttribute('data-igghost-hooked') === '1';
+    if (hooked) {
+      setChip('Р—Р°Р±Р»РѕРєРёСЂРѕРІР°РЅРѕ Р·Р°РїСЂРѕСЃРѕРІ: СЃРјРѕС‚СЂРё Р¶СѓСЂРЅР°Р» (РґРѕР»РіРёР№ С‚Р°Рї РїРѕ рџ‘»). Р•СЃР»Рё РїСѓСЃС‚Рѕ вЂ” РїРµСЂРµС…РІР°С‚ РІСЃС‚Р°Р», РЅРѕ Р·Р°РїСЂРѕСЃС‹ РґСЂСѓРіРёРµ: РІРєР»СЋС‡Рё В«РґР°РјРїВ».', 'rgba(30,120,70,0.92)');
+    } else if (started) {
+      setChip('РљРѕРґ СЃС‚СЂР°РЅРёС†С‹ РІС‹РїРѕР»РЅРёР»СЃСЏ, РЅРѕ window.fetch РЅРµ РїРµСЂРµРѕРїСЂРµРґРµР»РёР»СЃСЏ. РЎРєРѕСЂРµРµ РІСЃРµРіРѕ РРЅСЃС‚Р°РіСЂР°Рј СѓСЃРїРµР» СЂР°РЅСЊС€Рµ вЂ” РїРµСЂРµР·Р°РіСЂСѓР·Рё СЃС‚СЂР°РЅРёС†Сѓ.', 'rgba(150,110,20,0.95)');
+    } else {
+      setChip('Userscripts РЅРµ РґР°Р» РІС‹РїРѕР»РЅРёС‚СЊ СЃРєСЂРёРїС‚ РЅР° СЃС‚СЂР°РЅРёС†Рµ. РџСЂРѕРІРµСЂСЊ РґРѕСЃС‚СѓРї Рє instagram.com РІ РЅР°СЃС‚СЂРѕР№РєР°С… СЂР°СЃС€РёСЂРµРЅРёСЏ. Р•СЃР»Рё РїРѕРІС‚РѕСЂСЏРµС‚СЃСЏ вЂ” РЅСѓР¶РµРЅ РґСЂСѓРіРѕР№ РјРµРЅРµРґР¶РµСЂ (Stay, Scripting).', 'rgba(140,30,30,0.95)');
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Р–РґС‘Рј РєРѕСЂРµРЅСЊ РґРѕРєСѓРјРµРЅС‚Р°, РІРЅРµРґСЂСЏРµРј, СЃР»РµРґРёРј Р·Р° СЂРµР·СѓР»СЊС‚Р°С‚РѕРј             */
+  /* ------------------------------------------------------------------ */
+
   function waitForRoot() {
     if (document.documentElement) {
       injectPage();
-      setTimeout(report, 300);
+      setTimeout(loop, 300);
       return;
     }
     tries++;
     if (tries > 200) {
-      showFail();
+      setChip('IG Ghost: РґРѕРєСѓРјРµРЅС‚ С‚Р°Рє Рё РЅРµ РїРѕСЏРІРёР»СЃСЏ', 'rgba(140,30,30,0.95)');
       return;
     }
     setTimeout(waitForRoot, 20);
   }
 
-  function report() {
-    try {
-      if (document.documentElement && document.documentElement.getAttribute('data-igghost') === '1') return;
+  function loop() {
+    var root = document.documentElement;
+    var started = root && root.getAttribute('data-igghost') === '1';
+    if (!started && tries < 220) {
       tries++;
-      if (tries > 220) {
-        showFail();
-        return;
-      }
       injectPage();
-      setTimeout(report, 400);
-    } catch (e) {
-      showFail();
+      setTimeout(loop, 400);
+    } else if (started && tries < 400) {
+      tries++;
+      setTimeout(loop, 300);
     }
   }
 
-  function showFail() {
-    try {
-      if (!document.body || document.querySelector('[data-igghost-fail]')) return;
-      var d = document.createElement('div');
-      d.setAttribute('data-igghost-fail', '1');
-      d.textContent = 'IG Ghost: скрипт не запустился в странице. Тап — подробности.';
-      d.style.cssText = 'position:fixed;left:8px;bottom:90px;max-width:240px;z-index:2147483647;' +
-        'background:rgba(120,30,30,0.95);color:#fff;font:11px/1.4 system-ui;padding:8px;border-radius:8px';
-      d.addEventListener('click', function () {
-        d.textContent = 'Userscripts не дал выполнить скрипт на этой странице. ' +
-          'Проверь: расширение включено и instagram.com в списке разрешённых. ' +
-          'Если строка появляется снова — смени менеджер (Stay, Scripting).';
-      });
-      document.body.appendChild(d);
-    } catch (e) {}
+  function bindChip() {
+    var el = chipNode();
+    if (!el) return;
+    el.addEventListener('click', chipHint);
+    setInterval(checkState, 1500);
+    checkState();
   }
 
   waitForRoot();
+  if (document.body) bindChip();
+  else document.addEventListener('DOMContentLoaded', bindChip);
 })();
