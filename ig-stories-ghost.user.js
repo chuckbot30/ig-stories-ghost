@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG Stories Ghost — невидимый просмотр сторис
 // @namespace    ig-stories-ghost
-// @version      1.6.0
+// @version      1.7.0
 // @description  Вырезает из запросов Instagram отметку «просмотрено», поэтому ты не попадаешь в список зрителей. Работает и на закрытых аккаунтах, где уже подписан. Панель диагностики.
 // @author       local
 // @match        https://www.instagram.com/*
@@ -39,7 +39,7 @@
 
   var STORE_KEY = 'igghost:on';
   var DUMP_KEY = 'igghost:dump';
-  var VERSION = '1.6.0';
+  var VERSION = '1.7.0';
   var state = { on: true, dump: true, sample: false };
   var SAMPLES = [];
   try {
@@ -53,8 +53,29 @@
     'viewseenat', 'usestoriesseen', 'polarisstoriesseen', 'markstoryseen',
     'stories_seen', 'story_seen', 'seen_story', 'storyseen', 'seenat',
     'storiesviewed', 'storyviewed', 'viewedstory', 'seen_by', 'reel_seen', 'reels_seen',
-    'story_media_id', 'story_reel_media', 'reel_media_ids', 'ticket_id'
+    'story_media_id', 'story_reel_media', 'reel_media_ids', 'ticket_id',
+    'viewed_at', 'seen_at', 'story_ids', 'story_media_ids', 'tray_session_id',
+    '&#x1f441;'
   ];
+
+  // Блобы иногда создаются до установки перехвата, поэтому учим Blob помнить своё содержимое.
+  try {
+    var OrigBlob = window.Blob;
+    if (OrigBlob && !OrigBlob.__igGhost) {
+      var GhostBlob = function (parts, opts) {
+        var blob = new OrigBlob(parts, opts);
+        try {
+          var text = '';
+          if (parts) for (var i = 0; i < parts.length; i++) if (typeof parts[i] === 'string') text += parts[i];
+          if (text) Object.defineProperty(blob, '__igGhostText', { value: text });
+        } catch (e) {}
+        return blob;
+      };
+      GhostBlob.prototype = OrigBlob.prototype;
+      GhostBlob.__igGhost = true;
+      window.Blob = GhostBlob;
+    }
+  } catch (e) {}
 
   function textOf(body) {
     if (!body) return '';
@@ -67,6 +88,7 @@
         body.forEach(function (v, k) { out += k + '=' + (typeof v === 'string' ? v : '') + '&'; });
         return out;
       }
+      if (typeof Blob !== 'undefined' && body instanceof Blob) return 'blob:' + body.type + ':' + body.size;
       if (typeof body === 'object') return JSON.stringify(body);
     } catch (e) {}
     return '';
@@ -148,12 +170,13 @@
       ' · отброшено: ' + STATS.dropped + ' · пропущено: ' + STATS.passed;
   }
 
-  function decide(url, body) {
+  function decide(url, body, method) {
     STATS.seen++;
-    if (state.dump) addLog('REQ', String(url).split('?')[0] + ' :: ' + textOf(body).slice(0, 220));
-    if (state.sample && SAMPLES.length < 8 && isBatchUrl(url)) {
-      SAMPLES.push(String(url).split('?')[0] + '\n' + textOf(body).slice(0, 1500));
-      addLog('SAMPLE', 'снято ' + SAMPLES.length + ' из 8');
+    var m = String(method || '').toUpperCase() || 'GET';
+    if (state.dump) addLog('REQ', m + ' ' + String(url).split('?')[0] + ' :: ' + textOf(body).slice(0, 220));
+    if (state.sample && SAMPLES.length < 12) {
+      SAMPLES.push(m + ' ' + url + '\nBODY: ' + textOf(body).slice(0, 2000));
+      addLog('SAMPLE', 'снято ' + SAMPLES.length + ' из 12');
     }
     if (isSeenUrl(url)) {
       var t0 = textOf(body);
@@ -179,24 +202,41 @@
 
   try {
     var origFetch = window.fetch;
+
+    function route(url, body, input, init) {
+      var method = (init && init.method) || (input && input.method) || 'GET';
+      var verdict = decide(url, body, method);
+      if (verdict.action === 'drop') {
+        STATS.dropped++;
+        addLog('DROP', String(url).split('?')[0]);
+        return Promise.resolve(fakeResponse());
+      }
+      if (verdict.action === 'strip') {
+        STATS.stripped++;
+        addLog('STRIP', String(url).split('?')[0] + ' → ' + String(verdict.body).slice(0, 120));
+        if (init) {
+          init.body = verdict.body;
+          return origFetch.call(window, input, init);
+        }
+        return origFetch.call(window, new Request(input, { body: verdict.body }));
+      }
+      STATS.passed++;
+      return init ? origFetch.call(window, input, init) : origFetch.call(window, input);
+    }
+
     window.fetch = function (input, init) {
       try {
         var url = typeof input === 'string' ? input : (input && input.url) || '';
         if (state.on) {
-          var verdict = decide(url, init && init.body);
-          if (verdict.action === 'drop') {
-            STATS.dropped++;
-            addLog('DROP', url.split('?')[0]);
-            return Promise.resolve(fakeResponse());
+          if (init && init.body) return route(url, init.body, input, init);
+          // Тело запроса может быть внутри Request — достаём его из клона.
+          if (input && typeof input.clone === 'function') {
+            var clone = input.clone();
+            return clone.text().then(function (t) {
+              if (t) return route(url, t, input, null);
+              return origFetch.call(window, input);
+            }).catch(function () { return origFetch.call(window, input); });
           }
-          if (verdict.action === 'strip') {
-            STATS.stripped++;
-            addLog('STRIP', url.split('?')[0] + ' → ' + String(verdict.body).slice(0, 120));
-            var opts = init || {};
-            opts.body = verdict.body;
-            return origFetch.call(this, input, opts);
-          }
-          STATS.passed++;
         }
       } catch (e) {}
       return origFetch.apply(this, arguments);
@@ -218,7 +258,7 @@
     XHR.prototype.send = function (body) {
       try {
         if (state.on && this.__igMethod && String(this.__igMethod).toUpperCase() === 'POST') {
-          var verdict = decide(this.__igUrl, body);
+          var verdict = decide(this.__igUrl, body, this.__igMethod);
           if (verdict.action === 'drop') {
             STATS.dropped++;
             addLog('DROP xhr', this.__igUrl);
@@ -260,7 +300,7 @@
       navigator.sendBeacon = function (url, data) {
         try {
           if (state.on) {
-            var verdict = decide(url, data);
+            var verdict = decide(url, data, 'BEACON');
             if (verdict.action === 'drop') {
               STATS.dropped++;
               addLog('DROP beacon', String(url).split('?')[0]);
@@ -494,7 +534,7 @@
   /* ------------------------------------------------------------------ */
 
   var tries = 0;
-  var LOADER_VERSION = '1.6.0';
+  var LOADER_VERSION = '1.7.0';
 
   function injectInline() {
     var donor = document.querySelector('script[nonce]');
