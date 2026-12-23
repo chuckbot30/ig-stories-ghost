@@ -75,7 +75,13 @@ const cases = [
     'queries=' + encodeURIComponent(JSON.stringify([
       { fb_api_req_friendly_name: 'PolarisStoriesTray', doc_id: '1' },
       { fb_api_req_friendly_name: 'PolarisStoriesSeen', doc_id: '2' }
-    ])) + '&server_timestamps=true']
+    ])) + '&server_timestamps=true'],
+  ['одиночная операция просмотра (как в реальной ленте)', 'https://www.instagram.com/api/graphql',
+    'av=17841&__a=1&fb_api_caller_class=RelayModern&fb_api_req_friendly_name=PolarisStoriesV3SeenMutation&variables=' +
+    encodeURIComponent(JSON.stringify({ reelId: '7217650357', reelMediaId: '4057822081230991430' })) + '&server_timestamps=true'],
+  ['одиночная операция чтения', 'https://www.instagram.com/api/graphql',
+    'av=17841&fb_api_req_friendly_name=PolarisStoriesV3ReelPageGalleryPaginationQuery&variables=' +
+    encodeURIComponent(JSON.stringify({ after: '7217650357' }))]
 ];
 
 for (const [name, url, body] of cases) {
@@ -90,5 +96,10 @@ console.log('вырезано операций:', seen.removed, 'осталос�
 if (seen.removed !== 1 || seen.left !== 1) throw new Error('не вырезалось');
 const only = t.strip(cases[2][2]);
 if (only.left !== 0) throw new Error('должно остаться 0');
+
+const real = t.decide(cases[5][1], cases[5][2]);
+if (real.action !== 'drop') throw new Error('одиночная операция просмотра должна отбрасываться, а не ' + real.action);
+const read = t.decide(cases[6][1], cases[6][2]);
+if (read.action !== 'pass') throw new Error('чтение ленты должно проходить, а не ' + read.action);
 console.log('OK');
 process.exit(0);

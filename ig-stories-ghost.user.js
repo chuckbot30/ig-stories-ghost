@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG Stories Ghost — невидимый просмотр сторис
 // @namespace    ig-stories-ghost
-// @version      1.8.0
+// @version      1.9.0
 // @description  Вырезает из запросов Instagram отметку «просмотрено», поэтому ты не попадаешь в список зрителей. Работает и на закрытых аккаунтах, где уже подписан. Панель диагностики.
 // @author       local
 // @match        https://www.instagram.com/*
@@ -39,7 +39,7 @@
 
   var STORE_KEY = 'igghost:on';
   var DUMP_KEY = 'igghost:dump';
-  var VERSION = '1.8.0';
+  var VERSION = '1.9.0';
   var state = { on: true, dump: true, sample: false };
   var SAMPLES = [];
   try {
@@ -114,6 +114,19 @@
     return /graphql/i.test(String(url || ''));
   }
 
+  // Имя операции из тела запроса: fb_api_req_friendly_name=PolarisStoriesV3SeenMutation
+  function opNameOf(text) {
+    var m = String(text || '').match(/fb_api_req_friendly_name"?\s*[:=]\s*"?([A-Za-z0-9_]+)/);
+    return m ? m[1] : '';
+  }
+
+  // Отметка просмотра — операция, в имени которой есть seen/view.
+  function isSeenOp(text) {
+    var name = opNameOf(text);
+    if (name) return /seen|view/i.test(name);
+    return false;
+  }
+
   // Вырезает операцию «просмотрено» из пачки. null — формат незнаком.
   function stripFromBatch(text) {
     var trimmed = String(text).trim();
@@ -123,7 +136,10 @@
       try {
         var arr = JSON.parse(trimmed);
         if (!Array.isArray(arr)) return null;
-        var kept = arr.filter(function (op) { return !looksSeen(JSON.stringify(op)); });
+        var kept = arr.filter(function (op) {
+          var s = JSON.stringify(op);
+          return !looksSeen(s) && !isSeenOp(s);
+        });
         if (kept.length === arr.length) return { body: text, removed: 0, left: arr.length };
         return { body: JSON.stringify(kept), removed: arr.length - kept.length, left: kept.length };
       } catch (e) {
@@ -138,7 +154,10 @@
         if (!raw) return null;
         var list = JSON.parse(raw);
         if (!Array.isArray(list)) return null;
-        var survivors = list.filter(function (op) { return !looksSeen(JSON.stringify(op)); });
+        var survivors = list.filter(function (op) {
+          var s = JSON.stringify(op);
+          return !looksSeen(s) && !isSeenOp(s);
+        });
         if (survivors.length === list.length) return { body: text, removed: 0, left: list.length };
         params.set('queries', JSON.stringify(survivors));
         return { body: params.toString(), removed: list.length - survivors.length, left: survivors.length };
@@ -211,6 +230,9 @@
         if (res.left === 0) return { action: 'drop', body: body };
         return { action: 'strip', body: res.body };
       }
+      // Одиночная операция: тело без параметра queries, имя операции прямо в форме.
+      // Такие запросы глушим целиком — в них нет ничего, кроме самой операции.
+      if (isSeenOp(shown)) return { action: 'drop', body: body };
       return { action: 'pass', body: body };
     }
     return { action: 'pass', body: body };
@@ -566,7 +588,7 @@
   /* ------------------------------------------------------------------ */
 
   var tries = 0;
-  var LOADER_VERSION = '1.8.0';
+  var LOADER_VERSION = '1.9.0';
 
   function injectInline() {
     var donor = document.querySelector('script[nonce]');
